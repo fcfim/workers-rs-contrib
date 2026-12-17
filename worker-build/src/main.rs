@@ -90,7 +90,8 @@ pub fn main() -> Result<()> {
     }
     builder.run()?;
 
-    // Emscripten instantiates the module itself.
+    // Emscripten instantiates the module itself, so it can't be swapped for a
+    // pre-initialized one here.
     if !emscripten && pre_init::run(&staging_dir)? {
         let js_path = output_path(&staging_dir, "index.js");
         let js = fs::read_to_string(&js_path)?;

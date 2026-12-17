@@ -37,6 +37,33 @@ wasm-opt = ["-O"]
 Use this instead of `strip = true` in the Cargo profile, which makes the linker drop every custom
 section that later steps and tools rely on.
 
+## Pre-initialization (`#[worker::pre_init]`)
+
+Work a worker does before it can serve, such as compiling regexes, parsing an embedded
+configuration or building a lookup table into statics, can run at build time instead of on the
+first request. Mark a function with `#[worker::pre_init]`:
+
+```rust
+static RULES: LazyLock<RegexSet> = LazyLock::new(|| RegexSet::new(PATTERNS).unwrap());
+
+#[worker::pre_init]
+fn init() {
+    LazyLock::force(&RULES);
+}
+```
+
+worker-build runs the function in V8 with Node (22 or later) after `wasm-opt`, and writes the
+memory it leaves into the module's data segments. Each instance then starts with the work done:
+the code that did it is never run or compiled when the worker serves. The module grows by the
+memory the function leaves in use, including freed allocations the allocator keeps.
+
+The function may only run Rust code. A call into JavaScript (`console_log!`, `Date`, randomness,
+`js_sys`/`web_sys`, bindings) or a panic fails the build. Without Node, or with
+`WORKER_BUILD_PRE_INIT=0`, the function runs when the module is instantiated instead. An older
+Node fails the build with a message saying so.
+`WORKER_BUILD_PRE_INIT=1` fails the build when it can't pre-initialize. `--emscripten` builds
+don't support it.
+
 ## Wasm source maps
 
 A build can write a source map of its Wasm module to `build/index_bg.wasm.map`, mapping offsets in
@@ -72,6 +99,10 @@ You can override the default binary lookup/download behavior by setting these en
 - **`WASM_BINDGEN_BIN`**: Path to a custom `wasm-bindgen` binary. When set, worker-build will use this binary instead of downloading or looking for a globally installed version.
 
 - **`WASM_OPT_BIN`**: Path to a custom `wasm-opt` binary. When set, worker-build will use this binary instead of downloading one.
+
+- **`NODE_BIN`**: Path to the `node` binary (22 or later) that runs `#[worker::pre_init]` functions.
+
+- **`WORKER_BUILD_PRE_INIT`**: `0` skips pre-initialization; `1` fails the build when it can't run.
 
 - **`EMSCRIPTEN`**: Under `--emscripten`, an emscripten frontend checkout (the directory holding
   `emcc`), used as-is without patching.

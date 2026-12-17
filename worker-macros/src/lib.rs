@@ -1,6 +1,7 @@
 mod async_export;
 mod durable_object;
 mod event;
+mod pre_init;
 mod send;
 
 use proc_macro::TokenStream;
@@ -117,6 +118,34 @@ pub fn durable_object(attr: TokenStream, item: TokenStream) -> TokenStream {
 ///   Ok(router().call(req).await?)
 /// }
 /// ```
+/// Mark a function that does work the worker needs before its first event,
+/// such as building lookup tables, compiling regexes or parsing configuration
+/// into statics.
+///
+/// `worker-build` runs it at build time and stores the memory it leaves in
+/// the Wasm module, so every instance starts with that work done. When it
+/// can't (pre-initialization turned off with `WORKER_BUILD_PRE_INIT=0`, or
+/// Node not found), the function runs when the module is instantiated.
+///
+/// The function may only run Rust code: no JavaScript calls (`console_log!`,
+/// `Date`, randomness, bindings, `js_sys`/`web_sys`) and no panics. The build
+/// fails when it makes one.
+///
+/// ```rust,ignore
+/// static ROUTES: LazyLock<RegexSet> = LazyLock::new(|| RegexSet::new(PATTERNS).unwrap());
+///
+/// #[pre_init]
+/// fn init() {
+///     LazyLock::force(&ROUTES);
+/// }
+/// ```
+#[proc_macro_attribute]
+pub fn pre_init(attr: TokenStream, item: TokenStream) -> TokenStream {
+    pre_init::expand_macro(attr.into(), item.into())
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
+}
+
 #[proc_macro_attribute]
 pub fn event(attr: TokenStream, item: TokenStream) -> TokenStream {
     event::expand_macro(attr, item)

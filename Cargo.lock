@@ -3904,6 +3904,7 @@ dependencies = [
  "toml",
  "ureq 3.5.1",
  "wasm-bindgen-cli-support",
+ "wasmparser 0.245.1",
  "which",
  "worker-codegen",
 ]

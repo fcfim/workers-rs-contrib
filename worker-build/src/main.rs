@@ -19,6 +19,7 @@ mod build_lock;
 mod emoji;
 mod emscripten;
 mod lockfile;
+mod pre_init;
 mod producers;
 mod source_map;
 mod versions;
@@ -88,6 +89,13 @@ pub fn main() -> Result<()> {
         ]);
     }
     builder.run()?;
+
+    // Emscripten instantiates the module itself.
+    if !emscripten && pre_init::run(&staging_dir)? {
+        let js_path = output_path(&staging_dir, "index.js");
+        let js = fs::read_to_string(&js_path)?;
+        fs::write(&js_path, pre_init::call_from_js(&js)?)?;
+    }
 
     let with_coredump = env::var("COREDUMP").is_ok();
     if with_coredump {

@@ -178,7 +178,7 @@ pub use wasm_bindgen_futures;
 pub use web_sys;
 
 pub use cf::{Cf, CfResponseProperties, TlsClientAuth};
-pub use worker_macros::{consume, durable_object, event, send};
+pub use worker_macros::{consume, durable_object, event, pre_init, send};
 #[doc(hidden)]
 pub use worker_sys;
 pub use worker_sys::{console_debug, console_error, console_log, console_warn};

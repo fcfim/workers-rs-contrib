@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::convert::TryFrom;
 use worker::{
     durable_object,
@@ -31,6 +32,41 @@ impl PutRawTestObject {
         Ok(())
     }
 
+    async fn put_map(&self) -> Result<()> {
+        let storage = self.state.storage();
+        storage
+            .put("map", serde_json::json!({ "n": 1, "nested": { "s": "x" } }))
+            .await?;
+        storage
+            .transaction(|txn| async move { txn.put("txn_map", HashMap::from([("n", 1)])).await })
+            .await?;
+
+        // `get` reads a `Map` and an object alike, so look at what storage holds. `JSON.stringify`
+        // gives `{}` for a `Map`.
+        let stored = storage.get_multiple(vec!["map", "txn_map"]).await?;
+        assert_eq!(
+            js_sys::JSON::stringify(&stored.get(&"map".into()))?,
+            r#"{"n":1,"nested":{"s":"x"}}"#,
+            "Storage::put didn't store a map as a plain object"
+        );
+        assert_eq!(
+            js_sys::JSON::stringify(&stored.get(&"txn_map".into()))?,
+            r#"{"n":1}"#,
+            "Transaction::put didn't store a map as a plain object"
+        );
+
+        // An object can't have these keys, so this one stays a `Map`.
+        let number_keys = HashMap::from([(1, "one".to_string())]);
+        storage.put("number_keys", &number_keys).await?;
+        assert_eq!(
+            storage.get::<HashMap<i32, String>>("number_keys").await?,
+            Some(number_keys),
+            "Didn't store a map whose keys aren't strings"
+        );
+
+        Ok(())
+    }
+
     async fn put_multiple_raw(&self) -> Result<()> {
         const BAR: &[u8] = b"bar";
         let storage = self.state.storage();
@@ -60,6 +96,7 @@ impl DurableObject for PutRawTestObject {
 
     async fn fetch(&self, _: Request) -> Result<Response> {
         self.put_raw().await?;
+        self.put_map().await?;
         self.put_multiple_raw().await?;
 
         Response::ok("ok")

@@ -430,6 +430,19 @@ impl core::fmt::Debug for Storage {
     }
 }
 
+/// Serializes a value for `put` as JavaScript code would store it: maps (`HashMap`, `BTreeMap`,
+/// `serde_json::Value` objects) become plain objects, not `Map`s.
+///
+/// An object's keys are strings. A value holding a map with any other key (`HashMap<u32, T>`)
+/// can't be serialized that way, so it is stored as it always was, with every map as a `Map`.
+fn serialize_value<T: Serialize>(value: &T) -> Result<JsValue> {
+    let serializer = serde_wasm_bindgen::Serializer::new().serialize_maps_as_objects(true);
+    value
+        .serialize(&serializer)
+        .or_else(|_| serde_wasm_bindgen::to_value(value))
+        .map_err(Error::from)
+}
+
 impl Storage {
     /// Retrieves the value associated with the given key. The type of the returned value will be
     /// whatever was previously written for the key.
@@ -498,9 +511,11 @@ impl Storage {
     }
 
     /// Stores the value and associates it with the given key.
+    ///
+    /// Maps are stored as plain objects, unless the value holds a map whose keys aren't strings:
+    /// then every map in it is stored as a `Map`.
     pub async fn put<T: Serialize>(&self, key: &str, value: T) -> Result<()> {
-        self.put_raw(key, serde_wasm_bindgen::to_value(&value)?)
-            .await
+        self.put_raw(key, serialize_value(&value)?).await
     }
 
     pub async fn put_raw(&self, key: &str, value: impl Into<JsValue>) -> Result<()> {
@@ -740,7 +755,7 @@ impl Transaction {
     }
 
     pub async fn put<T: Serialize>(&self, key: &str, value: T) -> Result<()> {
-        JsFuture::from(self.inner.put(key, serde_wasm_bindgen::to_value(&value)?)?)
+        JsFuture::from(self.inner.put(key, serialize_value(&value)?)?)
             .await
             .map_err(Error::from)
             .map(|_| ())
